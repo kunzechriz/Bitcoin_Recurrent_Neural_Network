@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BTC/USDT RNN Forecast</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="btc-badge">₿</span>
+        <div>
+          <h1>BTC/USDT RNN</h1>
+          <p>Pre-trained Forecast UI</p>
+        </div>
+      </div>
+
+      <section class="panel">
+        <h2>1. Vergangenheit</h2>
+        <div class="preset-row" id="past-presets">
+          <button data-days="30">30T</button>
+          <button data-days="90" class="active">90T</button>
+          <button data-days="180">180T</button>
+          <button data-days="365">1J</button>
+          <button data-days="9999">Alle</button>
+        </div>
+        <div class="date-grid">
+          <label>
+            Von
+            <input type="date" id="start-date" />
+          </label>
+          <label>
+            Bis
+            <input type="date" id="end-date" />
+          </label>
+        </div>
+        <button id="apply-dates-btn" class="btn-secondary">Zeitraum anwenden</button>
+      </section>
+
+      <section class="panel">
+        <h2>2. Zukunftsprognose</h2>
+        <div class="slider-header">
+          <span>Horizont</span>
+          <strong id="future-label">30 Tage</strong>
+        </div>
+        <input type="range" id="future-slider" min="1" max="365" value="30" />
+        <div class="preset-row" id="future-presets">
+          <button data-steps="7">7T</button>
+          <button data-steps="14">14T</button>
+          <button data-steps="30" class="active">30T</button>
+          <button data-steps="90">90T</button>
+          <button data-steps="180">180T</button>
+          <button data-steps="365">1 Jahr</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>3. Chart-Optionen</h2>
+        <label class="select-label">
+          Darstellung
+          <select id="chart-style">
+            <option value="line" selected>Linienchart</option>
+            <option value="candlestick">Candlesticks (OHLC)</option>
+          </select>
+        </label>
+        <label class="select-label">
+          Unterchart
+          <select id="sub-panel">
+            <option value="diff" selected>Abweichung (USDT)</option>
+            <option value="volume">Volumen (BTC)</option>
+            <option value="none">Keine</option>
+          </select>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="show-top3" checked />
+          <span>Top-3 Szenarien im Chart</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="show-future-candles" />
+          <span>Future Candles (OHLC) anzeigen</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="show-elliott" />
+          <span>Elliott-Wellen-Prediction anzeigen</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="show-band" checked />
+          <span>±1σ Prognoseband anzeigen</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="show-emas" />
+          <span>EMA 12 &amp; EMA 26 einblenden</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="show-test-region" checked />
+          <span>Test-Zeitraum hervorheben</span>
+        </label>
+      </section>
+
+      <section class="panel">
+        <h2>4. Aktionen &amp; Modell</h2>
+        <button id="refresh-btn" class="btn-primary">🔄 Live-Kurse aktualisieren</button>
+        <button id="csv-btn" class="btn-secondary">⬇️ Prognose als CSV</button>
+        <div id="model-info" class="model-info">Lade Modell-Infos...</div>
+      </section>
+    </aside>
+
+    <main class="main">
+      <header class="kpis">
+        <div class="kpi-card">
+          <span class="kpi-label">Aktueller BTC/USDT Kurs</span>
+          <strong class="kpi-value" id="kpi-current">—</strong>
+          <span class="kpi-delta" id="kpi-current-delta">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label" id="kpi-target-label">Prognose-Ziel</span>
+          <strong class="kpi-value" id="kpi-target">—</strong>
+          <span class="kpi-delta" id="kpi-target-delta">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Test-Fehler (RMSE / MAPE)</span>
+          <strong class="kpi-value" id="kpi-rmse">—</strong>
+          <span class="kpi-delta" id="kpi-mape">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Richtungs-Genauigkeit (Test)</span>
+          <strong class="kpi-value" id="kpi-dir">—</strong>
+          <span class="kpi-delta" id="kpi-seqs">—</span>
+        </div>
+      </header>
+
+      <div id="error-banner" class="error-banner hidden"></div>
+
+      <section class="scenarios-section">
+        <div class="section-title">Top 3 wahrscheinlichste Zukunftsprognosen</div>
+        <div id="top3-cards" class="top3-grid"></div>
+      </section>
+
+      <section class="chart-card">
+        <div id="main-chart" class="chart-box"></div>
+      </section>
+
+      <section class="tabs-card">
+        <div class="tabs-header">
+          <button class="tab-btn active" data-tab="tab-future">📈 Zukunftsprognose</button>
+          <button class="tab-btn" data-tab="tab-loss">🧠 Trainingsverlauf</button>
+          <button class="tab-btn" data-tab="tab-backtest">🔍 Backtest-Vergleich</button>
+        </div>
+
+        <div id="tab-future" class="tab-content active">
+          <div class="table-wrap">
+            <table id="future-table">
+              <thead>
+                <tr>
+                  <th>Zeitpunkt (UTC)</th>
+                  <th>Prognose (USDT)</th>
+                  <th>Änderung vs. Aktuell</th>
+                  <th>Untere Grenze (-1σ)</th>
+                  <th>Obere Grenze (+1σ)</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="tab-loss" class="tab-content">
+          <div id="loss-chart" class="loss-box"></div>
+        </div>
+
+        <div id="tab-backtest" class="tab-content">
+          <div class="table-wrap">
+            <table id="backtest-table">
+              <thead>
+                <tr>
+                  <th>Zeitpunkt (UTC)</th>
+                  <th>Echt (USDT)</th>
+                  <th>Prediction (USDT)</th>
+                  <th>Abweichung (USDT)</th>
+                  <th>Abweichung (%)</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
